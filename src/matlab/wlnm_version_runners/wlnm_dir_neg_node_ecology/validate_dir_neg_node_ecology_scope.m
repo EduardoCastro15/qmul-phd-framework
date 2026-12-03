@@ -4,9 +4,9 @@ function validate_dir_neg_node_ecology_scope(version, K, cv_enabled, ...
         mass_eligibility_enabled)
 %VALIDATE_DIR_NEG_NODE_ECOLOGY_SCOPE Freeze the node-ecology protocol.
 
-    if ~strcmpi(strtrim(char(string(version))), 'WLNM_dir_neg_node_ecology')
+    if isempty(node_ecology_profile(version))
         error('WLNMDirNegNodeEcology:Version', ...
-            'This protocol requires Version=WLNM_dir_neg_node_ecology.');
+            'This protocol requires a WLNM_dir_neg_node_ecology holdout version.');
     end
     if ~isscalar(K) || ~isfinite(K) || K ~= 10
         error('WLNMDirNegNodeEcology:SubgraphSize', ...

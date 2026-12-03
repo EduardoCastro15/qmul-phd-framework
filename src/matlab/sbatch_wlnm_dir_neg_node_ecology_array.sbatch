@@ -12,6 +12,8 @@
 set -euo pipefail
 
 : "${WLNM_RUN_MODE:?Submit through launch_wlnm_dir_neg_node_ecology.sh}"
+: "${WLNM_VERSION:?Missing model version}"
+: "${WLNM_MAT_FOLDER:?Missing MAT folder}"
 : "${WLNM_OUTPUT_ROOT:?Missing isolated output root}"
 : "${WLNM_NUM_EXPERIMENTS:?Missing experiment count}"
 : "${WLNM_PARALLEL_WORKERS:?Missing worker count}"
@@ -27,7 +29,6 @@ export OPENBLAS_NUM_THREADS=1
 export WLNM_MATLAB_JOB_STORAGE="${TMPDIR:-/tmp}/wlnm_node_ecology/${SLURM_JOB_ID}_${SLURM_ARRAY_TASK_ID}"
 mkdir -p "$WLNM_MATLAB_JOB_STORAGE"
 
-export WLNM_VERSION=WLNM_dir_neg_node_ecology
 export WLNM_USE_PARALLEL=true
 export WLNM_CV_ENABLED=false
 export WLNM_K_RANGE=10
@@ -67,13 +68,18 @@ if [[ -z "$foodweb_name" ]]; then
     exit 64
 fi
 
-result_csv="${WLNM_OUTPUT_ROOT}/prediction_scores_logs/${foodweb_name}_results_random_wlnm_dir_neg_node_ecology.csv"
-terminal_log="${WLNM_OUTPUT_ROOT}/terminal_logs/${foodweb_name}_wlnm_dir_neg_node_ecology_terminal_log.txt"
+version_key=$(printf '%s' "$WLNM_VERSION" | tr '[:upper:]' '[:lower:]')
+result_csv="${WLNM_OUTPUT_ROOT}/prediction_scores_logs/${foodweb_name}_results_random_${version_key}.csv"
+terminal_log="${WLNM_OUTPUT_ROOT}/terminal_logs/${foodweb_name}_${version_key}_terminal_log.txt"
 completion_marker="${WLNM_OUTPUT_ROOT}/completion_markers/${foodweb_name}.complete"
 
 if [[ -e "$result_csv" || -e "$terminal_log" || -e "$completion_marker" ]]; then
     echo "ERROR: Refusing to append or overwrite outputs for ${foodweb_name}." >&2
     exit 73
+fi
+if [[ ! -f "${WLNM_MAT_FOLDER}/${foodweb_name}.mat" ]]; then
+    echo "ERROR: Missing MAT for ${foodweb_name} in ${WLNM_MAT_FOLDER}." >&2
+    exit 66
 fi
 
 echo "Job started at: $(date '+%Y-%m-%dT%H:%M:%S%z')"
@@ -84,6 +90,11 @@ echo "Train ratios: ${WLNM_TRAIN_RATIO_RANGE}"
 echo "Output root: ${WLNM_OUTPUT_ROOT}"
 
 matlab -nodisplay -nosplash -batch "Main"
+
+if [[ ! -s "$result_csv" || ! -s "$terminal_log" ]]; then
+    echo "ERROR: Main did not emit both outputs for ${foodweb_name}." >&2
+    exit 65
+fi
 
 {
     echo "Foodweb=${foodweb_name}"

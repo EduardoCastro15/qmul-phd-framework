@@ -1,15 +1,16 @@
 function aligned = align_node_ecology_features(canonical_node_ids, node_features)
 %ALIGN_NODE_ECOLOGY_FEATURES Flatten canonical node features node-major.
-% Zero IDs are padding and produce an all-zero seven-channel slot.
+% Zero IDs are padding and produce an all-zero slot.
 
     ids = double(canonical_node_ids);
     if size(ids,2) ~= 10
         error('WLNMDirNegNodeEcology:CanonicalIDShape', ...
             'canonical_node_ids must have exactly K=10 columns.');
     end
-    if size(node_features,2) ~= 7 || any(~isfinite(node_features(:)))
+    if ~ismatrix(node_features) || ~ismember(size(node_features,2), [7 10]) || ...
+            any(~isfinite(node_features(:)))
         error('WLNMDirNegNodeEcology:NodeFeatureShape', ...
-            'node_features must be a finite N-by-7 matrix.');
+            'Expected seven baseline or ten metabolic channels per node.');
     end
     if any(ids(:) < 0) || any(ids(:) ~= floor(ids(:))) || ...
             any(ids(:) > size(node_features,1))

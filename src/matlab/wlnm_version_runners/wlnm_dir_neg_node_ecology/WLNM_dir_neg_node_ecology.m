@@ -36,6 +36,7 @@ function [roc_auc, pr_auc, best_threshold, best_precision, best_recall, best_f1_
     addParameter(p, 'trophic_snapshot_dir', '');
     addParameter(p, 'trophic_metadata', struct());
     addParameter(p, 'model_version', 'WLNM_dir_neg_node_ecology');
+    addParameter(p, 'node_ecology_types', struct());
     addParameter(p, 'use_role_filter', true);
     addParameter(p, 'negative_eligibility_mode', '');
     addParameter(p, 'negative_positive_ratio', 2);
@@ -87,6 +88,7 @@ function [roc_auc, pr_auc, best_threshold, best_precision, best_recall, best_f1_
         negative_protocol.negative_positive_ratio, ...
         negative_protocol.sampling_strategy, negative_protocol.topup_policy, ...
         requested_mass_eligibility);
+    profile = node_ecology_profile(opt.model_version);
     a = negative_protocol.negative_positive_ratio;
     use_role_filter = negative_protocol.use_role_filter;
     negative_mass_eligibility_enabled = negative_protocol.use_mass_constraint;
@@ -119,7 +121,7 @@ function [roc_auc, pr_auc, best_threshold, best_precision, best_recall, best_f1_
     negative_split_hash = make_node_ecology_link_split_hash( ...
         size(train, 1), train_neg, test_neg);
     node_ecology_metadata = make_node_ecology_metadata( ...
-        mass, 0, negative_split_hash);
+        mass, 0, negative_split_hash, profile);
 
     % ------------------------------------------------------------
     % Sanity check
@@ -147,11 +149,12 @@ function [roc_auc, pr_auc, best_threshold, best_precision, best_recall, best_f1_
     % ------------------------------------------------------------
     % Encode subgraphs
     % ------------------------------------------------------------
-    [train_structural, train_label, train_node_ids] = graph2vector_dir_neg_node_ecology( ...
-        train_pos, train_neg, train, K, useParallel, dataname);
+    types = opt.node_ecology_types;
+    [train_structural, train_label, train_node_ids, ~, train_interaction] = ...
+        graph2vector_dir_neg_node_ecology(train_pos, train_neg, train, K, useParallel, dataname, types);
 
-    [test_structural, test_label, test_node_ids] = graph2vector_dir_neg_node_ecology( ...
-        test_pos, test_neg, train, K, useParallel, dataname);
+    [test_structural, test_label, test_node_ids, ~, test_interaction] = ...
+        graph2vector_dir_neg_node_ecology(test_pos, test_neg, train, K, useParallel, dataname, types);
 
     training_node_ids = unique(double(train_node_ids(train_node_ids > 0)));
     preprocessing_state = fit_node_ecology_preprocessor( ...
@@ -163,8 +166,20 @@ function [roc_auc, pr_auc, best_threshold, best_precision, best_recall, best_f1_
     test_node_features = align_node_ecology_features( ...
         test_node_ids, all_node_features);
 
-    train_data = [train_structural, train_node_features];
-    test_data = [test_structural, test_node_features];
+    switch profile.mode
+        case 'interaction_types'
+            train_data = [single(train_structural), single(train_node_features), single(train_interaction)];
+            test_data = [single(test_structural), single(test_node_features), single(test_interaction)];
+        case 'metabolic_types'
+            train_metabolic = align_node_ecology_features(train_node_ids, types.metabolic);
+            test_metabolic = align_node_ecology_features(test_node_ids, types.metabolic);
+            train_data = [single(train_structural), single(train_node_features), single(train_metabolic)];
+            test_data = [single(test_structural), single(test_node_features), single(test_metabolic)];
+        otherwise
+            train_data = [train_structural, train_node_features];
+            test_data = [test_structural, test_node_features];
+    end
+    clear train_structural test_structural train_interaction test_interaction
     if size(train_data, 2) ~= size(test_data, 2)
         error('WLNMDirNegNodeEcology:FeatureDimensionMismatch', ...
             'Training and test feature dimensions differ.');
@@ -175,7 +190,7 @@ function [roc_auc, pr_auc, best_threshold, best_precision, best_recall, best_f1_
     % ------------------------------------------------------------
     feature_dim = size(train_data, 2);
     node_ecology_metadata = make_node_ecology_metadata( ...
-        mass, numel(training_node_ids), negative_split_hash);
+        mass, numel(training_node_ids), negative_split_hash, profile);
     if feature_dim ~= node_ecology_metadata.ModelInputDim
         error('WLNMDirNegNodeEcology:UnexpectedModelInputDim', ...
             'Expected model input dimension %d but constructed %d.', ...
@@ -564,12 +579,12 @@ function metrics = compute_binary_classification_metrics(predictions, labels)
     metrics.TSS = TPR + TNR - 1;
 end
 
-function metadata = make_node_ecology_metadata(mass, training_node_count, negative_split_hash)
+function metadata = make_node_ecology_metadata(mass, training_node_count, negative_split_hash, profile)
     mass = double(mass(:));
     valid_mass = isfinite(mass) & mass > 0;
     metadata = struct();
-    metadata.NodeEcologyFeatureDim = 70;
-    metadata.ModelInputDim = 160;
+    metadata.NodeEcologyFeatureDim = profile.node_dim;
+    metadata.ModelInputDim = profile.input_dim;
     metadata.MassPreprocessingProtocol = 'ln_train_subgraph_median_mean_std_v1';
     metadata.ValidMassNodeCount = sum(valid_mass);
     metadata.MissingMassNodeCount = numel(mass) - sum(valid_mass);
@@ -577,6 +592,6 @@ function metadata = make_node_ecology_metadata(mass, training_node_count, negati
     metadata.NegativeSplitHash = negative_split_hash;
     metadata.NegativeRoleSource = 'train_positive_adjacency_v1';
     metadata.NodeAlignmentProtocol = 'canonical_node_order_node_major_padding0_v1';
-    metadata.TargetMaskingProtocol = 'binary_and_weighted_candidate_mask_v1';
+    metadata.TargetMaskingProtocol = profile.masking_protocol;
 end
 

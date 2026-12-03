@@ -11,6 +11,8 @@ function registry = get_version_registry()
     registry('wlnm_dir_neg')  = @run_wlnm_dir_neg;
     registry('wlnm_dir_neg_focal_mass') = @run_wlnm_dir_neg_focal_mass;
     registry('wlnm_dir_neg_node_ecology') = @run_wlnm_dir_neg_node_ecology;
+    registry('wlnm_dir_neg_node_ecology_interaction_types') = @run_wlnm_dir_neg_node_ecology;
+    registry('wlnm_dir_neg_node_ecology_metabolic_types') = @run_wlnm_dir_neg_node_ecology;
     registry('wlnm_dir_neg_node_ecology_kfold') = @run_wlnm_dir_neg_node_ecology_kfold;
     registry('wlnm_dir_neg_kfold') = @run_wlnm_dir_neg_kfold;
 
