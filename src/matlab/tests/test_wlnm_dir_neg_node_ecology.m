@@ -158,6 +158,100 @@ function testRouterPreservesHistoricalDefaultAndAddsNodeEcology(testCase)
     verifyNotEmpty(testCase, regexp(main_source, default_pattern, 'once'));
 end
 
+function testTypedRoutesShareRunnerAndHaveDistinctInputDimensions(testCase)
+    versions = ["WLNM_dir_neg_node_ecology_interaction_types", ...
+        "WLNM_dir_neg_node_ecology_metabolic_types"];
+    registry = get_version_registry();
+    dimensions = zeros(size(versions));
+    for i = 1:numel(versions)
+        runner = resolve_runner(registry, versions(i));
+        verifyEqual(testCase, func2str(runner), 'run_wlnm_dir_neg_node_ecology');
+        profile = node_ecology_profile(versions(i));
+        dimensions(i) = profile.input_dim;
+    end
+    verifyEqual(testCase, dimensions, [880, 260]);
+end
+
+function testInteractionChannelsUseOnlyMaskedDirectedContext(testCase)
+    pairs = int32([1 2; 2 1; 1 3; 3 2; 4 2; 1 4]);
+    full_web = sparse(double(pairs(:,1)), double(pairs(:,2)), 1, 4, 4);
+    train = full_web;
+    train(4,2) = 0;
+    channels = zeros(6, 8, 'uint8');
+    channels(1,1) = 1;
+    channels(2,[2 3]) = 1;
+    channels(3,7) = 1;
+    channels(4,8) = 1;
+    channels(5,5) = 1;
+    channels(6,1) = 1;
+    fields = struct('node_ecology_types_schema', 'gateway_node_ecology_types_v1', ...
+        'interaction_type_pairs', pairs, 'interaction_type_multi_hot', channels);
+    profile = node_ecology_profile('WLNM_dir_neg_node_ecology_interaction_types');
+    types = prepare_node_ecology_types(fields, full_web, profile);
+    candidates = [1 2; 4 2];
+    [base, labels, ids, counts] = graph2vector_dir_neg_node_ecology( ...
+        candidates, zeros(0,2), train, 10, false, 'test_interaction_types');
+    [typed_base, typed_labels, typed_ids, typed_counts, encoded] = graph2vector_dir_neg_node_ecology( ...
+        candidates, zeros(0,2), train, 10, false, 'test_interaction_types', types);
+    verifyEqual(testCase, typed_base, base);
+    verifyEqual(testCase, typed_labels, labels);
+    verifyEqual(testCase, typed_ids, ids);
+    verifyEqual(testCase, typed_counts, counts);
+    verifySize(testCase, encoded, [2, 720]);
+
+    for sample = 1:size(candidates, 1)
+        n = counts(sample);
+        idx = double(ids(sample, 1:n));
+        offdiag = ~eye(n);
+        context = train;
+        context(candidates(sample,1), candidates(sample,2)) = 0;
+        expected = zeros(90, 8, 'uint8');
+        for row = 1:size(pairs, 1)
+            [found, positions] = ismember(double(pairs(row,:)), idx);
+            if all(found) && context(pairs(row,1), pairs(row,2))
+                local = zeros(n);
+                local(positions(1), positions(2)) = 1;
+                expected(logical(local(offdiag)),:) = channels(row,:);
+            end
+        end
+        verifyEqual(testCase, reshape(encoded(sample,:), 90, 8), expected);
+    end
+
+    % Neither the train focal type nor a held-out type can affect (1,2).
+    verifyTrue(testCase, ismember(int32(4), ids(1,:)));
+    changed = types;
+    changed.channels([1 5], :) = 0;
+    [~, ~, ~, ~, masked] = graph2vector_dir_neg_node_ecology( ...
+        candidates(1,:), zeros(0,2), train, 10, false, 'test_interaction_types', changed);
+    verifyEqual(testCase, masked, encoded(1,:));
+
+    changed.channels(3,[2 7]) = uint8([1 0]);
+    [~, ~, ~, ~, changed_encoded] = graph2vector_dir_neg_node_ecology( ...
+        candidates(1,:), zeros(0,2), train, 10, false, 'test_interaction_types', changed);
+    local = zeros(counts(1));
+    idx = ids(1,1:counts(1));
+    local(idx == 1, idx == 3) = 1;
+    position = find(local(~eye(counts(1))));
+    expected_delta = zeros(90, 8);
+    expected_delta(position,[2 7]) = [1 -1];
+    verifyEqual(testCase, double(changed_encoded) - double(encoded(1,:)), expected_delta(:)');
+end
+
+function testMetabolicUnknownIsDistinctFromCanonicalPadding(testCase)
+    profile = node_ecology_profile('WLNM_dir_neg_node_ecology_metabolic_types');
+    channels = zeros(2, 10, 'uint8');
+    channels(1, 3) = 1;
+    channels(2, 10) = 1;
+    fields = struct('node_ecology_types_schema', 'gateway_node_ecology_types_v1', ...
+        'metabolic_type_one_hot', channels);
+    types = prepare_node_ecology_types(fields, sparse(2, 2), profile);
+    aligned = align_node_ecology_features(int32([2, 1, zeros(1, 8)]), types.metabolic);
+    verifyEqual(testCase, aligned, double([channels(2,:), channels(1,:), zeros(1, 80)]));
+    fields.metabolic_type_one_hot(2, 3) = 1;
+    verifyError(testCase, @() prepare_node_ecology_types(fields, sparse(2, 2), profile), ...
+        'WLNMDirNegNodeEcology:MetabolicTypes');
+end
+
 function testFrozenScopeAcceptsProtocolAndRejectsMassOnly(testCase)
     fixed_protocol = @() validate_dir_neg_node_ecology_scope( ...
         'WLNM_dir_neg_node_ecology', 10, false, 'fixed', 0.50, false, ...

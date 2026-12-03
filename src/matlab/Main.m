@@ -86,8 +86,10 @@ function Main()
         'cvSaveConfusion',        true ...                 % save confusion matrices for each food web and fold (in terminal log dir)
     );
 
+    addpath(genpath('wlnm_version_runners'));
     config = apply_runtime_overrides(config);
     config = validate_wlnm_dir_neg_protocol(config);
+    node_ecology = node_ecology_profile(config.version);
 
     %% === SETUP ===
     if config.sweepTrainRatios
@@ -120,7 +122,6 @@ function Main()
     backbone_logged = false(numel(foodweb_names), 1);
 
     % Start logging
-    addpath(genpath('wlnm_version_runners'));
     addpath(genpath('software'));
     addpath(genpath('logging'));
     addpath(genpath('metrics'));
@@ -304,6 +305,9 @@ function Main()
                 data.observed_negative_mask = input_fields.observed_negative_mask;
                 data.candidate_mask = input_fields.candidate_mask;
                 data.input_metadata = input_fields.metadata;
+                if ~isempty(node_ecology) && ~isempty(node_ecology.mat_fields)
+                    data.node_ecology_types = load(datapath, node_ecology.mat_fields{:});
+                end
 
                 for K = config.kRange
                     fprintf('Processing with K = %d, node selection: %s\n', K, string(config.nodeSelection));
@@ -430,9 +434,9 @@ end
 
 function config = validate_wlnm_dir_neg_protocol(config)
     version_key = strtrim(char(string(config.version)));
-    if ~any(strcmpi(version_key, {'wlnm_dir_neg', 'wlnm_dir_neg_kfold', ...
-            'wlnm_dir_neg_focal_mass', 'wlnm_dir_neg_node_ecology', ...
-            'wlnm_dir_neg_node_ecology_kfold'}))
+    node_ecology = node_ecology_profile(version_key);
+    if isempty(node_ecology) && ~any(strcmpi(version_key, {'wlnm_dir_neg', 'wlnm_dir_neg_kfold', ...
+            'wlnm_dir_neg_focal_mass', 'wlnm_dir_neg_node_ecology_kfold'}))
         return;
     end
 
@@ -547,7 +551,7 @@ function config = validate_wlnm_dir_neg_protocol(config)
         end
     end
 
-    if strcmpi(version_key, 'wlnm_dir_neg_node_ecology')
+    if ~isempty(node_ecology)
         if ~strcmp(mode, 'role_only') || abs(ratio - 2) > 1e-12 || ...
                 ~strcmp(strategy, 'uniform_without_replacement') || ...
                 ~strcmp(topup_policy, 'uniform_remaining_nonlinks') || ...
@@ -723,8 +727,9 @@ function job_storage = resolve_matlab_job_storage()
 end
 
 function tf = is_experiment_parallel_wlnm(version_key)
-    tf = any(strcmp(version_key, {'wlnm_dir_neg', 'wlnm_dir_neg_focal_mass', ...
-        'wlnm_dir_neg_node_ecology', 'wlnm_dir_neg_node_ecology_kfold', ...
+    tf = ~isempty(node_ecology_profile(version_key)) || ...
+        any(strcmp(version_key, {'wlnm_dir_neg', 'wlnm_dir_neg_focal_mass', ...
+        'wlnm_dir_neg_node_ecology_kfold', ...
         'wlnm_dir_neg_kfold', ...
         'wlnm_original', 'wlnm_directed', 'wlnm_negative'}));
 end
