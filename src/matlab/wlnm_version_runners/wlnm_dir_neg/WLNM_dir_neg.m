@@ -1,4 +1,4 @@
-function [roc_auc, pr_auc, best_threshold, best_precision, best_recall, best_f1_score, aux] = ...
+function [roc_auc, pr_auc, best_threshold, best_precision, best_recall, best_f1_score, aux, ap] = ...
     WLNM_dir_neg(dataname, train, test, K, taxonomy, mass, role, nodeSelection, ratioTrain, varargin)
     %WLNM_DIR_NEG Directed WLNM with ecology-aware negative sampling.
     %
@@ -11,6 +11,7 @@ function [roc_auc, pr_auc, best_threshold, best_precision, best_recall, best_f1_
     p = inputParser;
     addParameter(p, 'cv_tag', '');
     addParameter(p, 'save_confusion', false);
+    addParameter(p, 'compute_average_precision', false);
     addParameter(p, 'backbone_mask', []);          % n×n sparse logical
     addParameter(p, 'export_backbone', false);      % toggle if needed
     addParameter(p, 'evaluate_on_all_unseen', false);
@@ -103,6 +104,7 @@ function [roc_auc, pr_auc, best_threshold, best_precision, best_recall, best_f1_
     % ------------------------------------------------------------
     % Sanity check
     % ------------------------------------------------------------
+    ap = NaN;
     if isempty(train_pos) || isempty(train_neg) || isempty(test_pos) || isempty(test_neg)
         warning('[WLNM_dir_neg] Skipping due to empty filtered sets.');
 
@@ -178,6 +180,9 @@ function [roc_auc, pr_auc, best_threshold, best_precision, best_recall, best_f1_
     [~, ~, ~, roc_auc] = perfcurve(test_label', scores', 1);
     [~, ~, ~, pr_auc]  = perfcurve(test_label', scores', 1, ...
         'XCrit', 'reca', 'YCrit', 'prec');
+    if opt.compute_average_precision
+        ap = compute_pr_auc(test_label, scores);
+    end
 
     % ------------------------------------------------------------
     % Thresholded metrics

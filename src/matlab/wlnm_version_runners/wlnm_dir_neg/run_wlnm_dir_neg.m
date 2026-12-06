@@ -144,6 +144,24 @@ function results = run_wlnm_dir_neg(data, K, ratioTrain, config)
     threshold_mode = get_config_text(config, 'thresholdMode', 'fixed');
     fixed_threshold = get_config_number(config, 'fixedThreshold', 0.5);
     version = get_config_text(config, 'version', 'WLNM_dir_neg');
+    export_ap = strcmpi(strtrim(getenv('WLNM_EXPORT_AP')), 'true');
+    config.exportAveragePrecision = export_ap;
+    if export_ap
+        output_root = strtrim(getenv('WLNM_OUTPUT_ROOT'));
+        if isempty(output_root) || ~strcmpi(version, 'WLNM_dir_neg') || ...
+                ~ismembertol(ratioTrain, 0.10:0.10:0.90, 1e-12) || use_backbone || ...
+                ~strcmpi(threshold_mode, 'fixed') || fixed_threshold ~= 0.50 || ...
+                get_config_bool(config, 'thresholdSweepEnabled', false) || ...
+                ~strcmpi(configured_negative_mode, 'role_only')
+            error('WLNM:APExportScope', ...
+                ['This export requires role-only WLNM_dir_neg at a training ratio from 10%% to 90%% ', ...
+                 'in steps of 10, threshold 0.50, and an output root.']);
+        end
+        ap_file = fullfile(output_root, 'average_precision', [char(dataname) '.csv']);
+        if isfile(ap_file)
+            error('WLNM:APExportExists', 'AP results already exist at %s.', ap_file);
+        end
+    end
     encode_parallel = get_config_bool(config, 'useGraphEncodingParallel', false) && ~logical(config.useParallel);
     compute_ecological_metrics = get_config_bool(config, 'computeEcologicalMetrics', true);
     rows_per_experiment = get_threshold_result_row_count(config);
@@ -250,6 +268,27 @@ function results = run_wlnm_dir_neg(data, K, ratioTrain, config)
             results(result_index).UniquePositiveSplitCount = unique_split_count;
         end
     end
+    if export_ap
+        save_average_precision(ap_file, results);
+        results = rmfield(results, 'AP');
+    end
+end
+
+function save_average_precision(path, results)
+    experiment_ids = [results.ExperimentID]';
+    ap = [results.AP]';
+    if isempty(ap) || numel(unique(experiment_ids)) ~= numel(ap) || ...
+            any(~isfinite(ap) | ap < 0 | ap > 1)
+        error('WLNM:InvalidAPExport', 'Missing, duplicated or invalid AP results for %s.', path);
+    end
+    sidecar = table(experiment_ids, [results.Seed]', ap, 'VariableNames', {'ExperimentID', 'Seed', 'AP'});
+    output_dir = fileparts(path);
+    if ~exist(output_dir, 'dir')
+        mkdir(output_dir);
+    end
+    temporary = [tempname(output_dir) '.csv'];
+    writetable(sidecar, temporary);
+    movefile(temporary, path);
 end
 
 function rows = one_experiment_dir_neg(expID, base_seed, dataname, net, K, ratioTrain, rb, ...
@@ -272,9 +311,10 @@ function rows = one_experiment_dir_neg(expID, base_seed, dataname, net, K, ratio
     artifact_tag = make_artifact_tag(version, expID, seed, rb, config.inverse_backbone);
 
     t0 = tic;
-    [roc_auc, pr_auc, thresholds, precisions, recalls, f1_scores, aux_rows] = WLNM_dir_neg( ...
+    [roc_auc, pr_auc, thresholds, precisions, recalls, f1_scores, aux_rows, ap] = WLNM_dir_neg( ...
         dataname, train, test, K, taxonomy, mass, role, nodeSelection, ratioTrain, ...
         'save_confusion', save_confusion, ...
+        'compute_average_precision', config.exportAveragePrecision, ...
         'backbone_mask', bb_mask, ...
         'export_backbone', (save_confusion && use_backbone && export_backbone_flag), ...
         'evaluate_on_all_unseen', config.evaluate_on_all_unseen, ...
@@ -306,6 +346,9 @@ function rows = one_experiment_dir_neg(expID, base_seed, dataname, net, K, ratio
 
     elapsed_seconds = toc(t0);
     template = make_result_template(K, ratioTrain, rb, split_stats, config, expID, seed);
+    if config.exportAveragePrecision
+        template.AP = ap;
+    end
     template.PositiveSplitHash = positive_split_hash;
     rows = repmat(template, numel(thresholds), 1);
     for t = 1:numel(thresholds)
@@ -501,6 +544,9 @@ function out = make_result_template(K, ratioTrain, rb, split_stats, config, expI
     out = add_networkx_trophic_diagnostic_defaults(out, 'Empirical');
     out = add_networkx_trophic_diagnostic_defaults(out, 'Train');
     out = add_networkx_trophic_diagnostic_defaults(out, 'Pseudo');
+    if get_config_bool(config, 'exportAveragePrecision', false)
+        out.AP = NaN;
+    end
     if strcmp(get_config_text(config,'trophicLevelProtocol','legacy_v1'),'validated_v2')
         out.TrophicLevelProtocol = 'validated_v2';
         out.TrophicSnapshotFile = '';

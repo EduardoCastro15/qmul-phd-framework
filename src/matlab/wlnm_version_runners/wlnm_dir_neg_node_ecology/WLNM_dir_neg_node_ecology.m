@@ -1,4 +1,4 @@
-function [roc_auc, pr_auc, best_threshold, best_precision, best_recall, best_f1_score, aux] = ...
+function [roc_auc, pr_auc, best_threshold, best_precision, best_recall, best_f1_score, aux, pr_curve_area] = ...
     WLNM_dir_neg_node_ecology(dataname, train, test, K, taxonomy, mass, nodeSelection, ratioTrain, varargin)
     %WLNM_DIR_NEG_NODE_ECOLOGY Directed WLNM with aligned mass and train roles.
     %
@@ -20,6 +20,7 @@ function [roc_auc, pr_auc, best_threshold, best_precision, best_recall, best_f1_
     p = inputParser;
     addParameter(p, 'cv_tag', '');
     addParameter(p, 'save_confusion', false);
+    addParameter(p, 'capture_pr_curve_area', false);
     addParameter(p, 'backbone_mask', []);          % n×n sparse logical
     addParameter(p, 'export_backbone', false);      % toggle if needed
     addParameter(p, 'evaluate_on_all_unseen', false);
@@ -126,6 +127,7 @@ function [roc_auc, pr_auc, best_threshold, best_precision, best_recall, best_f1_
     % ------------------------------------------------------------
     % Sanity check
     % ------------------------------------------------------------
+    pr_curve_area = [];
     if isempty(train_pos) || isempty(train_neg) || isempty(test_pos) || isempty(test_neg)
         warning('[WLNM_dir_neg_node_ecology] Skipping due to empty filtered sets.');
 
@@ -243,6 +245,9 @@ function [roc_auc, pr_auc, best_threshold, best_precision, best_recall, best_f1_
     % ------------------------------------------------------------
     [~, ~, ~, roc_auc] = perfcurve(test_label', scores', 1);
     pr_auc = compute_pr_auc(test_label, scores);
+    if opt.capture_pr_curve_area
+        pr_curve_area = compute_pr_curve_areas(test_label, scores, pr_auc);
+    end
 
     % ------------------------------------------------------------
     % Thresholded metrics

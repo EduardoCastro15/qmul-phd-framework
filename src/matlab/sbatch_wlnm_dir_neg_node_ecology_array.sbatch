@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/bin/bash -l
 #SBATCH --job-name=WLNM_NODE_ECOLOGY
 #SBATCH --array=1-290%4
 #SBATCH --nodes=1
@@ -93,6 +93,10 @@ matlab -nodisplay -nosplash -batch "Main"
 
 if [[ ! -s "$result_csv" || ! -s "$terminal_log" ]]; then
     echo "ERROR: Main did not emit both outputs for ${foodweb_name}." >&2
+    exit 65
+fi
+if [[ -n "${WLNM_PR_CURVE_AREA_DIR:-}" && ! -s "$WLNM_PR_CURVE_AREA_DIR/$foodweb_name.mat" ]]; then
+    echo "ERROR: Missing recall-area export for ${foodweb_name}." >&2
     exit 65
 fi
 
