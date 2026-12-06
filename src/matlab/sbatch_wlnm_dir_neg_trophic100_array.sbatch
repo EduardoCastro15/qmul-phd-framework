@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/bin/bash -l
 #SBATCH --job-name=WLNM_DN_TL100
 # Working directory and log paths are supplied by the launcher.
 #SBATCH --array=210,215%2
@@ -41,7 +41,11 @@ export WLNM_NEGATIVE_MASS_ELIGIBILITY_ENABLED=false
 export WLNM_NEGATIVE_MASS_ELIGIBILITY_THRESHOLD=1.0
 export WLNM_TROPHIC_LEVEL_PROTOCOL=validated_v2
 export WLNM_TROPHIC_HIGH_PRECISION=auto
-export WLNM_TROPHIC_SNAPSHOT_DIR="${WLNM_OUTPUT_ROOT}/ecological_snapshots"
+if [[ "${WLNM_EXPORT_AP:-false}" == true ]]; then
+    unset WLNM_TROPHIC_SNAPSHOT_DIR
+else
+    export WLNM_TROPHIC_SNAPSHOT_DIR="${WLNM_OUTPUT_ROOT}/ecological_snapshots"
+fi
 export WLNM_CHECK_CONNECTIVITY=false
 export WLNM_ADAPTIVE_CONNECTIVITY=false
 export WLNM_BASE_SEED=12345
@@ -82,6 +86,12 @@ echo "Experiments: ${WLNM_NUM_EXPERIMENTS}"
 echo "Output root: ${WLNM_OUTPUT_ROOT}"
 
 matlab -nodisplay -nosplash -batch "Main"
+
+if [[ "${WLNM_EXPORT_AP:-false}" == true ]] && \
+        [[ ! -s "$result_csv" || ! -s "$terminal_log" || ! -s "$WLNM_OUTPUT_ROOT/average_precision/$foodweb_name.csv" ]]; then
+    echo "ERROR: Missing prediction, log or AP export for $foodweb_name." >&2
+    exit 65
+fi
 
 {
     echo "Foodweb=${foodweb_name}"

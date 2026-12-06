@@ -82,6 +82,12 @@ function results = run_wlnm_dir_neg_node_ecology(data, K, ratioTrain, config)
 
     % ---- Locals ----
     dataname      = data.dataname;
+    config.prCurveAreaDir = strtrim(getenv('WLNM_PR_CURVE_AREA_DIR'));
+    if ~isempty(config.prCurveAreaDir) && (ratioTrain ~= 0.90 || ...
+            ~strcmpi(version, 'WLNM_dir_neg_node_ecology') || use_backbone || ...
+            get_config_bool(config, 'thresholdSweepEnabled', false))
+        error('WLNM:PRCurveAreaConfig', 'Curve export requires baseline node ecology at 90%% without a threshold sweep.');
+    end
     net           = data.net;
     taxonomy      = data.taxonomy;
     mass          = data.mass;
@@ -267,6 +273,10 @@ function results = run_wlnm_dir_neg_node_ecology(data, K, ratioTrain, config)
             results(result_index).UniquePositiveSplitCount = unique_split_count;
         end
     end
+    if ~isempty(config.prCurveAreaDir)
+        save_pr_curve_campaign_web(config.prCurveAreaDir, dataname, results);
+        results = rmfield(results, 'PRCurveArea');
+    end
 end
 
 function rows = one_experiment_dir_neg(expID, base_seed, dataname, net, K, ratioTrain, rb, ...
@@ -289,9 +299,11 @@ function rows = one_experiment_dir_neg(expID, base_seed, dataname, net, K, ratio
     artifact_tag = make_artifact_tag(version, expID, seed, rb, config.inverse_backbone);
 
     t0 = tic;
-    [roc_auc, pr_auc, thresholds, precisions, recalls, f1_scores, aux_rows] = WLNM_dir_neg_node_ecology( ...
+    capture_pr_curve = ~isempty(config.prCurveAreaDir);
+    [roc_auc, pr_auc, thresholds, precisions, recalls, f1_scores, aux_rows, pr_curve_area] = WLNM_dir_neg_node_ecology( ...
         dataname, train, test, K, taxonomy, mass, nodeSelection, ratioTrain, ...
         'save_confusion', save_confusion, ...
+        'capture_pr_curve_area', capture_pr_curve, ...
         'backbone_mask', bb_mask, ...
         'export_backbone', (save_confusion && use_backbone && export_backbone_flag), ...
         'evaluate_on_all_unseen', config.evaluate_on_all_unseen, ...
@@ -324,6 +336,9 @@ function rows = one_experiment_dir_neg(expID, base_seed, dataname, net, K, ratio
 
     elapsed_seconds = toc(t0);
     template = make_result_template(K, ratioTrain, rb, split_stats, config, expID, seed);
+    if capture_pr_curve
+        template.PRCurveArea = pr_curve_area;
+    end
     template.PositiveSplitHash = positive_split_hash;
     rows = repmat(template, numel(thresholds), 1);
     for t = 1:numel(thresholds)
@@ -331,6 +346,30 @@ function rows = one_experiment_dir_neg(expID, base_seed, dataname, net, K, ratio
             template, roc_auc, pr_auc, thresholds(t), precisions(t), ...
             recalls(t), f1_scores(t), elapsed_seconds, aux_rows(t));
     end
+end
+
+function save_pr_curve_campaign_web(output_dir, dataname, results)
+    if isempty(results) || any(cellfun(@isempty, {results.PRCurveArea}))
+        error('WLNM:MissingPRCurveArea', 'At least one run has no recall areas for %s.', dataname);
+    end
+    experiment_id = [results.ExperimentID]';
+    seed = [results.Seed]';
+    ap_area = vertcat(results.PRCurveArea);
+    historical_area = ap_area(2:3:end, :);
+    first_area = ap_area(3:3:end, :);
+    ap_area = ap_area(1:3:end, :);
+    recall_edges = linspace(0, 1, 201);
+    if ~exist(output_dir, 'dir')
+        mkdir(output_dir);
+    end
+    destination = fullfile(output_dir, [char(dataname) '.mat']);
+    if isfile(destination)
+        error('WLNM:PRCurveAreaExists', 'Recall areas already exist at %s.', destination);
+    end
+    temporary = [tempname(output_dir) '.mat'];
+    save(temporary, 'experiment_id', 'seed', 'recall_edges', ...
+        'ap_area', 'historical_area', 'first_area', '-v7');
+    movefile(temporary, destination);
 end
 
 function [train, test, split_stats] = get_split(net, ratioTrain, rb, use_backbone, bb_mask, config)
@@ -529,6 +568,9 @@ function out = make_result_template(K, ratioTrain, rb, split_stats, config, expI
     out = add_networkx_trophic_diagnostic_defaults(out, 'Empirical');
     out = add_networkx_trophic_diagnostic_defaults(out, 'Train');
     out = add_networkx_trophic_diagnostic_defaults(out, 'Pseudo');
+    if ~isempty(get_config_text(config, 'prCurveAreaDir', ''))
+        out.PRCurveArea = [];
+    end
     if strcmp(get_config_text(config,'trophicLevelProtocol','legacy_v1'),'validated_v2')
         out.TrophicLevelProtocol = 'validated_v2';
         out.TrophicSnapshotFile = '';
