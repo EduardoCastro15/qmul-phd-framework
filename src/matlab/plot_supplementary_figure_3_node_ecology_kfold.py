@@ -7,7 +7,7 @@ import csv
 import os
 import re
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Sequence
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -255,19 +255,24 @@ class HandlerMiniBoxplot(HandlerBase):
         return [box, median, whisker_top, whisker_bottom]
 
 
-def plot_figure(web_means: pd.DataFrame, output_stem: Path) -> None:
+def plot_figure(
+    web_means: pd.DataFrame,
+    output_stem: Path,
+    *,
+    metric_specs: Sequence[tuple[str, str]] = METRIC_SPECS,
+) -> None:
     sns.set_context("paper", font_scale=1.15)
     sns.set_style("white")
     palette = {3: "#D8B7E3", 5: "#B07CC6", 10: "#7B3294"}
     fig, ax = plt.subplots(figsize=(12, 5))
-    group_centers = 1.0 + np.arange(len(METRIC_SPECS)) * 1.45
+    group_centers = 1.0 + np.arange(len(metric_specs)) * 1.45
     offsets = np.linspace(-0.34, 0.34, len(CVK_ORDER))
     for cv_index, cvk in enumerate(CVK_ORDER):
         data = [
             web_means.loc[web_means["CvK"].eq(cvk), metric].to_numpy(float)
-            for metric, _ in METRIC_SPECS
+            for metric, _ in metric_specs
         ]
-        positions = [group_centers[index] + offsets[cv_index] for index in range(len(METRIC_SPECS))]
+        positions = group_centers + offsets[cv_index]
         boxplot = ax.boxplot(
             data,
             positions=positions,
@@ -298,7 +303,7 @@ def plot_figure(web_means: pd.DataFrame, output_stem: Path) -> None:
     ax.set_xlim(group_centers[0] - 0.8, group_centers[-1] + 0.8)
     ax.set_ylim(0, 1.0)
     ax.set_xticks(group_centers)
-    ax.set_xticklabels([label for _, label in METRIC_SPECS], ha="center", fontsize=13)
+    ax.set_xticklabels([label for _, label in metric_specs], ha="center", fontsize=13)
     ax.set_ylabel("Metric value", fontsize=14)
     ax.set_xlabel("")
     ax.tick_params(axis="y", labelsize=13)
@@ -330,10 +335,16 @@ def plot_figure(web_means: pd.DataFrame, output_stem: Path) -> None:
     plt.show()
 
 
-def write_summaries(repeat_means: pd.DataFrame, web_means: pd.DataFrame, output_stem: Path) -> None:
+def write_summaries(
+    repeat_means: pd.DataFrame,
+    web_means: pd.DataFrame,
+    output_stem: Path,
+    *,
+    metric_specs: Sequence[tuple[str, str]] = METRIC_SPECS,
+) -> None:
     long = web_means.melt(
         id_vars=["Foodweb", "CvK", "RawRepeatedCvUnits"],
-        value_vars=METRICS,
+        value_vars=[metric for metric, _ in metric_specs],
         var_name="Metric",
         value_name="Value",
     )
@@ -359,26 +370,30 @@ def write_summaries(repeat_means: pd.DataFrame, web_means: pd.DataFrame, output_
     print(f"[SAVED] {counts_path}")
 
 
-def main() -> None:
+def main(
+    *,
+    metric_specs: Sequence[tuple[str, str]] = METRIC_SPECS,
+    output_stem: Optional[Path] = None,
+) -> None:
     repo_root = find_repo_root()
     result_root = resolve_result_root(repo_root)
     validate_full_manifest(result_root)
     raw = load_raw_results(result_root)
     repeat_means, web_means = aggregate_complete_raw_runs(raw)
-    output_dir = result_root / "figures_raw_unfiltered"
-    output_dir.mkdir(parents=True, exist_ok=True)
-    output_stem = output_dir / (
-        "supplementary_figure_3_node_ecology_kfold_100repeats_"
-        "cvK3-5-10_raw_unfiltered"
-    )
+    if output_stem is None:
+        output_stem = result_root / "figures_raw_unfiltered" / (
+            "supplementary_figure_3_node_ecology_kfold_100repeats_"
+            "cvK3-5-10_raw_unfiltered"
+        )
+    output_stem.parent.mkdir(parents=True, exist_ok=True)
     print(f"[INFO] Result root: {result_root}")
     print("[INFO] No Tukey filtering or outlier removal is applied.")
     print(
         f"[INFO] Fold means -> {EXPECTED_EXPERIMENTS}-repeat means "
         "-> 290 food-web boxplots."
     )
-    write_summaries(repeat_means, web_means, output_stem)
-    plot_figure(web_means, output_stem)
+    write_summaries(repeat_means, web_means, output_stem, metric_specs=metric_specs)
+    plot_figure(web_means, output_stem, metric_specs=metric_specs)
 
 
 if __name__ == "__main__":
