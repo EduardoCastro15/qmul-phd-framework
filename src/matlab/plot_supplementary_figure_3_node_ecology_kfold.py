@@ -260,6 +260,9 @@ def plot_figure(
     output_stem: Path,
     *,
     metric_specs: Sequence[tuple[str, str]] = METRIC_SPECS,
+    legend_y: float = 1.0,
+    y_label_size: float = 14,
+    y_tick_size: float = 13,
 ) -> None:
     sns.set_context("paper", font_scale=1.15)
     sns.set_style("white")
@@ -304,9 +307,9 @@ def plot_figure(
     ax.set_ylim(0, 1.0)
     ax.set_xticks(group_centers)
     ax.set_xticklabels([label for _, label in metric_specs], ha="center", fontsize=13)
-    ax.set_ylabel("Metric value", fontsize=14)
+    ax.set_ylabel("Metric value", fontsize=y_label_size)
     ax.set_xlabel("")
-    ax.tick_params(axis="y", labelsize=13)
+    ax.tick_params(axis="y", labelsize=y_tick_size)
     ax.set_yticks([0, 0.5, 1.0])
     ax.set_yticklabels(["0", "0.5", "1"])
     ax.grid(True, axis="y", linestyle="--", alpha=0.35)
@@ -316,7 +319,7 @@ def plot_figure(
         labels=[cvk_label(k) for k in CVK_ORDER],
         handler_map={dict: HandlerMiniBoxplot()},
         loc="lower center",
-        bbox_to_anchor=(0.5, 1),
+        bbox_to_anchor=(0.5, legend_y),
         ncol=3,
         frameon=False,
         fontsize=12,
@@ -374,6 +377,9 @@ def main(
     *,
     metric_specs: Sequence[tuple[str, str]] = METRIC_SPECS,
     output_stem: Optional[Path] = None,
+    legend_y: float = 1.0,
+    y_label_size: float = 14,
+    y_tick_size: float = 13,
 ) -> None:
     repo_root = find_repo_root()
     result_root = resolve_result_root(repo_root)
@@ -393,7 +399,14 @@ def main(
         "-> 290 food-web boxplots."
     )
     write_summaries(repeat_means, web_means, output_stem, metric_specs=metric_specs)
-    plot_figure(web_means, output_stem, metric_specs=metric_specs)
+    plot_figure(
+        web_means,
+        output_stem,
+        metric_specs=metric_specs,
+        legend_y=legend_y,
+        y_label_size=y_label_size,
+        y_tick_size=y_tick_size,
+    )
 
 
 if __name__ == "__main__":
